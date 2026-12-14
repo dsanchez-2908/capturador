@@ -23,7 +23,7 @@ public class frmPrincipal : Form
 
 	private string nombreBaseDeDatos;
 
-	private string tituloFormulario = "Capturador de Datos - MODOC (v20260429)";
+	private string tituloFormulario = "Capturador de Datos - MODOC (v20261213)";
 
 	private IContainer components = null;
 
@@ -94,7 +94,7 @@ public class frmPrincipal : Form
 			menuStrip2.ForeColor = Color.White;
 			menuStrip2.Font = new Font("Segoe UI", 12f, FontStyle.Regular);
 		}
-		if (nombreBaseDeDatos.ToUpper() == "CAPTURADOR_TEST")
+		if (nombreBaseDeDatos.ToUpper() == "CAPTURADOR-TEST")
 		{
 			Text = tituloFormulario + " - TEST...!!!!";
 			menuStrip2.BackColor = Color.Red;
