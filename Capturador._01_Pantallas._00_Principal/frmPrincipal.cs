@@ -23,7 +23,7 @@ public class frmPrincipal : Form
 
 	private string nombreBaseDeDatos;
 
-	private string tituloFormulario = "Capturador de Datos - MODOC (v20261213)";
+	private string tituloFormulario = "Capturador de Datos - MODOC (v20261216)";
 
 	private IContainer components = null;
 

@@ -21,11 +21,11 @@ namespace Capturador._01_Pantallas._03_Indexacion
 		private const int CD_PROYECTO = 9;
 		private const int CD_ESTADO_FINALIZADO = 4;
 		private const string NOMBRE_INDEX = "INDEX.DAT";
-		private static readonly string RUTA_OCRMYPDF = BuscarOCRMyPDF();
 
 		private eUsuario oUsuarioLogueado = new eUsuario();
 		private DataTable tablaLotes;
 		private string rutaCarpetaSalida = string.Empty;
+		private string rutaOCRMyPDF;
 
 		public frmHospitalBicentenario(eUsuario pUsuario)
 		{
@@ -177,9 +177,23 @@ namespace Capturador._01_Pantallas._03_Indexacion
 				MessageBox.Show("Debe seleccionar la carpeta de salida.", "Aviso", MessageBoxButtons.OK, MessageBoxIcon.Information);
 				return;
 			}
-			if (string.IsNullOrEmpty(RUTA_OCRMYPDF))
+
+			List<string> ubicaciones;
+			try
 			{
-				MessageBox.Show("No se encontró ocrmypdf.exe (Program Files, AppData\\Local\\Programs\\Python ni PATH).", "Dependencias faltantes", MessageBoxButtons.OK, MessageBoxIcon.Error);
+				rutaOCRMyPDF = BuscarOCRMyPDF(out ubicaciones);
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is System.Security.SecurityException)
+			{
+				MessageBox.Show("No se pudo buscar OCRmyPDF: " + ex.Message, "Error de búsqueda", MessageBoxButtons.OK, MessageBoxIcon.Error);
+				return;
+			}
+			if (string.IsNullOrEmpty(rutaOCRMyPDF))
+			{
+				MessageBox.Show("No se encontró ocrmypdf.exe. Ubicaciones revisadas:" + Environment.NewLine +
+					string.Join(Environment.NewLine, ubicaciones) + Environment.NewLine + Environment.NewLine +
+					"Instale OCRmyPDF o agregue su carpeta Scripts al PATH y reinicie Capturador.",
+					"Dependencias faltantes", MessageBoxButtons.OK, MessageBoxIcon.Error);
 				return;
 			}
 
@@ -440,43 +454,57 @@ namespace Capturador._01_Pantallas._03_Indexacion
 			return new List<string>();
 		}
 
-		private static string BuscarOCRMyPDF()
+		private static string BuscarOCRMyPDF(out List<string> ubicaciones)
 		{
-			List<string> candidatos = new List<string>();
 			string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-			string programas = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
 			string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-
-			foreach (string baseRuta in new[] { Path.Combine(local, "Programs", "Python"), programas })
+			string[] bases =
 			{
+				Path.Combine(local, "Programs", "Python"),
+				Path.Combine(local, "Python"),
+				Path.Combine(appData, "Python"),
+				Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+				Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)
+			};
+			return BuscarOCRMyPDFEnUbicaciones(bases, Environment.GetEnvironmentVariable("PATH") ?? string.Empty, out ubicaciones);
+		}
+
+		private static string BuscarOCRMyPDFEnUbicaciones(IEnumerable<string> bases, string path, out List<string> ubicaciones)
+		{
+			ubicaciones = new List<string>();
+			foreach (string baseRuta in bases.Where(r => !string.IsNullOrWhiteSpace(r)).Distinct(StringComparer.OrdinalIgnoreCase))
+			{
+				string rutaDirecta = Path.Combine(baseRuta, "Scripts", "ocrmypdf.exe");
+				ubicaciones.Add(rutaDirecta);
+				if (File.Exists(rutaDirecta)) return rutaDirecta;
+
+				ubicaciones.Add(Path.Combine(baseRuta, "Python*", "Scripts", "ocrmypdf.exe"));
 				if (!Directory.Exists(baseRuta)) continue;
 				foreach (string dirPython in Directory.GetDirectories(baseRuta, "Python*"))
 				{
-					candidatos.Add(Path.Combine(dirPython, "Scripts", "ocrmypdf.exe"));
-				}
-			}
-			if (Directory.Exists(Path.Combine(appData, "Python")))
-			{
-				foreach (string dirPython in Directory.GetDirectories(Path.Combine(appData, "Python"), "Python*"))
-				{
-					candidatos.Add(Path.Combine(dirPython, "Scripts", "ocrmypdf.exe"));
+					string candidato = Path.Combine(dirPython, "Scripts", "ocrmypdf.exe");
+					ubicaciones.Add(candidato);
+					if (File.Exists(candidato)) return candidato;
 				}
 			}
 
-			string path = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
 			foreach (string dir in path.Split(';'))
 			{
-				if (!string.IsNullOrWhiteSpace(dir)) candidatos.Add(Path.Combine(dir.Trim(), "ocrmypdf.exe"));
+				string carpeta = Environment.ExpandEnvironmentVariables(dir.Trim().Trim('"'));
+				if (string.IsNullOrWhiteSpace(carpeta)) continue;
+				string candidato = Path.Combine(carpeta, "ocrmypdf.exe");
+				ubicaciones.Add(candidato);
+				if (File.Exists(candidato)) return candidato;
 			}
 
-			return candidatos.FirstOrDefault(File.Exists);
+			return null;
 		}
 
 		private bool EjecutarOCRMyPDF(string rutaOriginal, string rutaConvertido, out string salidaConsola)
 		{
 			ProcessStartInfo psi = new ProcessStartInfo
 			{
-				FileName = RUTA_OCRMYPDF,
+				FileName = rutaOCRMyPDF,
 				Arguments = "--language spa --skip-text --jobs 2 --optimize 0 --output-type pdf \"" + rutaOriginal + "\" \"" + rutaConvertido + "\"",
 				RedirectStandardOutput = true,
 				RedirectStandardError = true,

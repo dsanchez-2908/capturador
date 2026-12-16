@@ -571,6 +571,7 @@ public class frmControlCalidad_v3 : Form
 		ListBox.ObjectCollection items = lboxListaArchivos.Items;
 		object[] items2 = pdfFiles.Select(Path.GetFileName).ToArray();
 		items.AddRange(items2);
+		listaArchivos.Clear();
 		listaArchivos.AddRange(pdfFiles.Select(Path.GetFileName).ToArray());
 		if (pdfFiles.Count > 0)
 		{
@@ -598,7 +599,6 @@ public class frmControlCalidad_v3 : Form
 		txtArchivoActual.Text = Path.GetFileName(filePath);
 		txtTotalPaginas.Text = pdfDocument.PageCount.ToString();
 		habilitarFormulario();
-		GC.Collect();
 		UpdateViewer();
 	}
 
@@ -631,12 +631,7 @@ public class frmControlCalidad_v3 : Form
 	private void UpdateViewer()
 	{
 		pagesPerView = (int)cbxCantidadPaginas.SelectedItem;
-		foreach (Control control in pnlVisor.Controls)
-		{
-			control.Dispose();
-		}
-		pnlVisor.Controls.Clear();
-		GC.Collect();
+		LiberarVisor();
 		int columns;
 		int rows;
 		if (pagesPerView == 10)
@@ -663,12 +658,8 @@ public class frmControlCalidad_v3 : Form
 			{
 				break;
 			}
-			int dpi = zoomLevel * 20;
-			Bitmap renderedBitmap;
-			using (Image bmp = pdfDocument.Render(pageIndex, dpi, dpi, forPrinting: true))
-			{
-				renderedBitmap = new Bitmap(bmp);
-			}
+			int dpi = CalcularDpiRender(pageIndex);
+			Image renderedBitmap = pdfDocument.Render(pageIndex, dpi, dpi, forPrinting: true);
 			float scale = (float)zoomLevel / 5f;
 			int picWidth = (int)((float)slotWidth * scale);
 			int picHeight = (int)((float)(slotHeight - 20) * scale);
@@ -709,7 +700,37 @@ public class frmControlCalidad_v3 : Form
 			panel.Top = row * slotHeight;
 		}
 		lblZoom.Text = $"Zoom: {zoomLevel * 20}%";
-		GC.Collect();
+	}
+
+	private const int MaxLadoRenderPx = 3000;
+
+	// Limita el DPI para que formatos grandes (planos) no generen bitmaps gigantes
+	private int CalcularDpiRender(int pageIndex)
+	{
+		int dpi = zoomLevel * 20;
+		SizeF tamanio = pdfDocument.PageSizes[pageIndex];
+		float ladoMayorPuntos = Math.Max(tamanio.Width, tamanio.Height);
+		if (ladoMayorPuntos <= 0f)
+		{
+			return dpi;
+		}
+		int dpiMaximo = (int)(MaxLadoRenderPx * 72f / ladoMayorPuntos);
+		return Math.Max(30, Math.Min(dpi, dpiMaximo));
+	}
+
+	private void LiberarVisor()
+	{
+		foreach (Control panel in pnlVisor.Controls.Cast<Control>().ToList())
+		{
+			foreach (PictureBox pb in panel.Controls.OfType<PictureBox>().ToList())
+			{
+				Image imagen = pb.Image;
+				pb.Image = null;
+				imagen?.Dispose();
+			}
+			panel.Dispose();
+		}
+		pnlVisor.Controls.Clear();
 	}
 
 	private void PdfViewer_MouseClick(object sender, MouseEventArgs e)
@@ -729,6 +750,8 @@ public class frmControlCalidad_v3 : Form
 			pageRotations[pageIndex] = 0;
 		}
 		int currentRotation = pageRotations[pageIndex];
+		int imagenAncho = pictureBox.Image?.Width ?? 0;
+		int imagenAlto = pictureBox.Image?.Height ?? 0;
 		PictureBox zoomPictureBox;
 		float zoomFactor;
 		if (txtFuncionSeleccionado.Text == "GIRAR A LA IZQUIERDA")
@@ -772,8 +795,14 @@ public class frmControlCalidad_v3 : Form
 			{
 				Image = new Bitmap(pictureBox.Image),
 				SizeMode = PictureBoxSizeMode.StretchImage,
-				Width = pictureBox.Image.Width,
-				Height = pictureBox.Image.Height
+				Width = imagenAncho,
+				Height = imagenAlto
+			};
+			zoomForm.FormClosed += delegate
+			{
+				Image imagenZoom = zoomPictureBox.Image;
+				zoomPictureBox.Image = null;
+				imagenZoom?.Dispose();
 			};
 			Panel zoomPanel = new Panel
 			{
@@ -841,9 +870,14 @@ public class frmControlCalidad_v3 : Form
 		}
 		void AplicarZoom(float factor)
 		{
-			zoomFactor *= factor;
-			zoomPictureBox.Width = (int)((float)pictureBox.Image.Width * zoomFactor);
-			zoomPictureBox.Height = (int)((float)pictureBox.Image.Height * zoomFactor);
+			float nuevoFactor = zoomFactor * factor;
+			if (nuevoFactor < 0.1f || nuevoFactor > 4f)
+			{
+				return;
+			}
+			zoomFactor = nuevoFactor;
+			zoomPictureBox.Width = (int)((float)imagenAncho * zoomFactor);
+			zoomPictureBox.Height = (int)((float)imagenAlto * zoomFactor);
 		}
 	}
 
@@ -882,9 +916,8 @@ public class frmControlCalidad_v3 : Form
 		txtTotalPaginas.Clear();
 		progressBar1.Value = 0;
 		txtFuncionSeleccionado.Clear();
-		pnlVisor.Controls.Clear();
+		LiberarVisor();
 		ajustarFormulario_SeleccionarLote();
-		GC.Collect();
 	}
 
 	private void frmControlCalidad_v2_KeyDown(object sender, KeyEventArgs e)
@@ -966,6 +999,7 @@ public class frmControlCalidad_v3 : Form
 		}
 		pdfDocument.Dispose();
 		File.Copy(tempFilePath, rutaArchivoActual, overwrite: true);
+		File.Delete(tempFilePath);
 		pdfDocument = PdfiumViewer.PdfDocument.Load(rutaArchivoActual);
 		UpdateViewer();
 	}
@@ -1165,12 +1199,14 @@ public class frmControlCalidad_v3 : Form
 		}
 		pdfDocument.Dispose();
 		File.Copy(tempFilePath, rutaArchivoActual, overwrite: true);
+		File.Delete(tempFilePath);
 		pdfDocument = PdfiumViewer.PdfDocument.Load(rutaArchivoActual);
 		UpdateViewer();
 	}
 
 	private void frmControlCalidad_v3_FormClosing(object sender, FormClosingEventArgs e)
 	{
+		LiberarVisor();
 		if (pdfDocument != null)
 		{
 			pdfDocument.Dispose();
